@@ -66,12 +66,15 @@ class ObjectController:
         self._occupied_voxel_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'static_obstacles', 'occupied_voxel.sdf'))
         
         self.set_stage_settings(stage_settings)
-        self.static_obstacle_positions = []
+        self.static_obstacle_positions, self.dynamic_obstacles_init_pos_or_vel = [], []
         
         self.main_occupancy_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
         self.static_map_occupancy_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
         self.static_obstacles_occupancy_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
         
+        #   Occupancy grid created when dynamic obstacles are spawned
+        self.dynamic_obstacles_initial_occupancy_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
+
         self.spawned_map_name: str = None
         self._spawned_static = []
         self._spawned_dynamic = []
@@ -80,15 +83,11 @@ class ObjectController:
 
 
     def update_and_inflate_main_occupancy_grid(self) -> None:
-        self.main_occupancy_grid = self.static_map_occupancy_grid + self.static_obstacles_occupancy_grid
+        self.main_occupancy_grid = self.static_map_occupancy_grid + self.static_obstacles_occupancy_grid + self.dynamic_obstacles_initial_occupancy_grid
         self.main_occupancy_grid.inflate(3)
 
     def set_stage_settings(self, stage_settings: StageSettings):
-        self._map = stage_settings.map
-        self._static_obstacles_num = stage_settings.static_obstacles_num
-        self._dynamic_obstacles_num = stage_settings.dynamic_obstacles_num
-        self._min_obstacle_speed = stage_settings.min_obstacle_speed
-        self._max_obstacle_speed = stage_settings.max_obstacle_speed
+        self._stage_settings = stage_settings
 
     def create_object(self, name: str, sdf: str, position, yaw: float = 0.0, add_to_static_grid: bool = True) -> bool:
         req = EntityFactory()
@@ -108,8 +107,6 @@ class ObjectController:
         if add_to_static_grid:
             self.static_obstacles_occupancy_grid.place_obstacle(Obstacle(name, float(position[0]), float(position[1]), 1.0, 1.0))
         return True
-
-    
 
     def remove_object(self, name: str) -> bool:
         req = Entity()
@@ -164,25 +161,39 @@ class ObjectController:
         self.spawned_map_name = None
         self.static_map_occupancy_grid.clear()
 
-    def spawn_static_obstacles(self, area_size: float) -> None:
-        self._spawn_generation += 1
+    def randomize_static_obstacle_positions(self, area_size: float) -> list:
         positions = []
         while len(positions) < self._stage_settings.static_obstacles_num:
             position = (np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2))
-            if position in positions:
+            if not self.main_occupancy_grid.is_free(position[0], position[1]):
+                continue
+            elif position in positions:
                 continue
             positions.append(position)
-        self.static_obstacle_positions = positions
-        for i, (x, y) in enumerate(positions):
+        return positions
+
+    def randomize_dynamic_obstacle_positions(self, area_size: float) -> list:
+        positions_orientations = []
+        while len(positions_orientations) < self._stage_settings.dynamic_obstacles_num:
+            position_orientation = (np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2), np.random.uniform(-np.pi, np.pi))
+            if not self.main_occupancy_grid.is_free(position_orientation[0], position_orientation[1]):
+                continue
+            elif position_orientation in positions_orientations:
+                continue
+            positions_orientations.append(position_orientation)
+        speeds = np.random.uniform(self._stage_settings.min_obstacle_speed, self._stage_settings.max_obstacle_speed, size = len(positions_orientations))
+        return zip(positions_orientations, speeds)
+
+    def spawn_static_obstacles(self, area_size: float) -> None:
+        self.static_obstacle_positions = self.randomize_static_obstacle_positions(area_size)
+        for i, (x, y) in enumerate(self.static_obstacle_positions):
             name = f'static_obstacle_{self._spawn_generation}_{i}'
             if self.create_object(name, self._static_rect_obstacle_sdf, (x, y, 1.1)):
                 self._spawned_static.append(name)
 
     def spawn_dynamic_obstacles(self, area_size: float) -> None:
-        self._spawn_generation += 1
-        positions_orientations = [(-np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2),np.random.uniform(-np.pi, np.pi)) for _ in range(self._stage_settings.dynamic_obstacles_num)]
-        speeds = np.random.uniform(self._stage_settings.min_obstacle_speed, self._stage_settings.max_obstacle_speed, size=len(positions_orientations))
-        for i, ((x, y, yaw), speed) in enumerate(zip(positions_orientations, speeds)):
+        self.dynamic_obstacles_init_pos_or_vel = self.randomize_dynamic_obstacle_positions(area_size)
+        for i, ((x, y, yaw), speed) in enumerate(self.dynamic_obstacles_init_pos_or_vel):
             name = f'dynamic_obstacle_{self._spawn_generation}_{i}'
             topic = f'/model/dynamic_obstacle_{i}/cmd_vel'
             sdf = self._dynamic_rect_obstacle_sdf.replace('/model/dynamic_obstacle_rectangle/cmd_vel', topic)
@@ -195,8 +206,13 @@ class ObjectController:
             msg.linear.x = float(speed)
             self._dynamic_velocities[topic] = msg
 
-    def remove_obstacles(self) -> None:
-        for name in (self._spawned_static + self._spawned_dynamic):
+    def spawn_obstacles(self, area_size: float) -> None:
+        self._spawn_generation += 1
+        self.spawn_static_obstacles(area_size)
+        self.spawn_dynamic_obstacles(area_size)
+
+    def remove_static_obstacles(self) -> None:
+        for name in (self._spawned_static):
             self.remove_object(name)
         self._spawned_static.clear()
         self.static_obstacle_positions = []
@@ -205,10 +221,9 @@ class ObjectController:
     def remove_dynamic_obstacles(self) -> None:
         for name in self._spawned_dynamic:
             self.remove_object(name)
-            self._dynamic_velocities.pop(name, None)
         self._spawned_dynamic.clear()
-        self.static_obstacle_positions = []
         self._dynamic_velocities.clear()
+        self.dynamic_obstacles_initial_occupancy_grid.clear()
 
     def set_velocity_for_dynamic_obstacles(self) -> None:
         for topic, msg in self._dynamic_velocities.items():
@@ -217,6 +232,28 @@ class ObjectController:
     def spawn_markers(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray) -> None:
         self.create_object('start_object', self._start_object_sdf, (start_coordinates[0], start_coordinates[1], 0.0))
         self.create_object('goal_object', self._goal_object_sdf, (goal_coordinates[0], goal_coordinates[1], 0.0))
+
+    def place_static_obstacles(self, area_size: float) -> bool:
+        self.static_obstacles_occupancy_grid.clear()
+        self.update_and_inflate_main_occupancy_grid()
+        positions = self.randomize_static_obstacle_positions(area_size)
+        self.static_obstacle_positions = positions
+        ok = True
+        for name, (x, y) in zip(self._spawned_static, positions):
+            ok &= self.set_entity_pose(name, np.array([x, y]), 1.1)
+            self.static_obstacles_occupancy_grid.place_obstacle(Obstacle(name, float(x), float(y), 1.0, 1.0))
+        return ok
+
+    def place_dynamic_obstacles(self, area_size: float) -> bool:
+        self.dynamic_obstacles_initial_occupancy_grid.clear()
+        self.update_and_inflate_main_occupancy_grid()
+        pos_or_vel = self.randomize_dynamic_obstacle_positions(area_size)
+        self.dynamic_obstacles_init_pos_or_vel = pos_or_vel
+        ok = True
+        for name, ((x, y, _), _) in zip(self._spawned_dynamic, pos_or_vel):
+            ok &= self.set_entity_pose(name, np.array([x, y]), 1.1)
+            self.dynamic_obstacles_initial_occupancy_grid.place_obstacle(Obstacle(name, float(x), float(y), 1.0, 1.0))
+        return ok
 
     def place_markers_and_robot(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray) -> bool:
         robot_moved = self.set_entity_pose('velmobil', start_coordinates, z = 0.1)
@@ -313,20 +350,19 @@ class SimulationManager(Node):
         return self.get_parameter(name).value if self.has_parameter(name) else default_parameter
 
     def change_stage(self, stage_name: str) -> None:
-        self._object_controller.remove_obstacles()
+        self._object_controller.remove_static_obstacles()
+        self._object_controller.remove_dynamic_obstacles()
         self.current_stage_name = stage_name
         self._object_controller.set_stage_settings(self.stage_settings[self.current_stage_name])
-        self._object_controller.spawn_dynamic_obstacles(self.arena_size)
-        self._object_controller.spawn_static_obstacles(self.arena_size)
         self._object_controller.spawn_world(self.stage_settings[self.current_stage_name].map)
+        self._object_controller.update_and_inflate_main_occupancy_grid()
+        self._object_controller.spawn_obstacles(self.arena_size)
         self._object_controller.update_and_inflate_main_occupancy_grid()
         self.publish_occupancy_grid()
 
     def is_clear_of_static_obstacles(self, start, goal, clearence: float = 1.5) -> bool:
         start_clear = self._object_controller.main_occupancy_grid.is_free(start[0], start[1])
         goal_clear = self._object_controller.main_occupancy_grid.is_free(goal[0], goal[1])
-        # obstacles = np.array(self._object_controller.static_obstacle_positions, dtype = float).reshape(-1, 2)
-        # return bool(np.all(np.linalg.norm(obstacles - start, axis = 1) > clearence) and np.all(np.linalg.norm(obstacles - goal, axis = 1) > clearence))
         return start_clear and goal_clear
 
     def set_start_goal_position(self, max_attempts: int = 10000) -> bool:
@@ -378,14 +414,19 @@ class SimulationManager(Node):
 
     def handle_hard_reset_request(self, request, response):
         self.get_logger().info("handle hard reset simulation")
-        if request.change_stage != 0:
-            index = self.stage_names.index(self.current_stage_name)
-            match request.change_stage:
-                case request.STAGE_UP:
-                    index = min(index + 1, len(self.stage_names) - 1)
-                case request.STAGE_DOWN:
-                    index = max(index - 1, 0)
+        index = self.stage_names.index(self.current_stage_name)
+        match request.change_stage:
+            case request.STAGE_UP:
+                index = min(index + 1, len(self.stage_names) - 1)
+            case request.STAGE_DOWN:
+                index = max(index - 1, 0)
+        if self.stage_names[index] != self.current_stage_name or self._object_controller.spawned_map_name is None:
             self.change_stage(self.stage_names[index])
+        elif request.change_stage != 0:
+            self._object_controller.place_static_obstacles(self.arena_size)
+            self._object_controller.place_dynamic_obstacles(self.arena_size)
+            self._object_controller.update_and_inflate_main_occupancy_grid()
+            self.publish_occupancy_grid()
         if not self.set_start_goal_position():
             response.success = False
             response.message = "Couldn't find valid start & goal"
