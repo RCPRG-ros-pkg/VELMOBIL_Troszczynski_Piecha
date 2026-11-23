@@ -10,6 +10,7 @@ from velmobil_interfaces.srv import StageModification, InferenceScenario, SetPos
 from std_srvs.srv import Trigger
 from dataclasses import dataclass
 from gz.transport13 import Node as GZNode
+from gz.transport13 import SubscribeOptions
 from gz.msgs10.pose_pb2 import Pose
 from gz.msgs10.boolean_pb2 import Boolean
 from rclpy.clock import Clock, ClockType
@@ -18,8 +19,10 @@ from gz.msgs10.empty_pb2 import Empty
 from gz.msgs10.scene_pb2 import Scene
 from gz.msgs10.entity_factory_pb2 import EntityFactory
 from gz.msgs10.twist_pb2 import Twist as GZTwist
+from gz.msgs10.pose_v_pb2 import Pose_V
 from velmobil_agent.occupancy_grid.OccupancyGrid import Obstacle, OccupancyGrid
 from velmobil_agent.occupancy_grid.blender_utilities import blender_obj_parser, get_path_to_obj_map, create_sdf_from_obj
+from velmobil_agent.simulation.CollisionEngine import CollisionEngine
 from nav_msgs.msg import OccupancyGrid as OccupancyGridMsg
 from visualization_msgs.msg import Marker, MarkerArray
 from rclpy.qos import QoSProfile, DurabilityPolicy
@@ -74,17 +77,27 @@ class ObjectController:
         
         #   Occupancy grid created when dynamic obstacles are spawned
         self.dynamic_obstacles_initial_occupancy_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
+        self.dynamic_bounce_grid = OccupancyGrid(0.25, np.array([30.0, 30.0]), np.array([-15.0, -15.0]))
+
+        #   Collision Engine to handle collisions of dynamic obstacles
+        self.collision_engine = CollisionEngine()
 
         self.spawned_map_name: str = None
         self._spawned_static = []
         self._spawned_dynamic = []
         self._dynamic_publishers = {}
+        self._dynamic_positions = {}
         self._dynamic_velocities = {}
 
+        options = SubscribeOptions()
+        options.msgs_per_sec = 5
+        self._gz_node.subscribe(Pose_V, f'/world/{self._world_name}/dynamic_pose/info', self.dynamic_positions_listener, options)
 
     def update_and_inflate_main_occupancy_grid(self) -> None:
         self.main_occupancy_grid = self.static_map_occupancy_grid + self.static_obstacles_occupancy_grid + self.dynamic_obstacles_initial_occupancy_grid
+        self.dynamic_bounce_grid = self.static_map_occupancy_grid + self.static_obstacles_occupancy_grid
         self.main_occupancy_grid.inflate(3)
+        self.dynamic_bounce_grid.inflate(3)
 
     def set_stage_settings(self, stage_settings: StageSettings):
         self._stage_settings = stage_settings
@@ -112,28 +125,29 @@ class ObjectController:
         req = Entity()
         req.name = name
         req.type = Entity.MODEL
-        result, response = self._gz_node.request(f'/world/{self._world_name}/remove', req, Entity, Boolean, 5000)
+        result, response = self._gz_node.request(f'/world/{self._world_name}/remove', req, Entity, Boolean, 6000)
         if not (result and response.data):
             self._logger.warn(f"Failed object removing for {name}")
             return False
         self.static_obstacles_occupancy_grid.remove_obstacle(name)
         return True
 
-    def set_entity_pose(self, name: str, position: np.ndarray, z: float = 0.0) -> bool:
+    def set_entity_pose(self, name: str, position: np.ndarray, z: float = 0.0, yaw: float = 0.0) -> bool:
         req = Pose()
         req.name = name
         req.position.x = float(position[0])
         req.position.y = float(position[1])
         req.position.z = float(z)
-        req.orientation.w = 1.0
-        result, response = self._gz_node.request(f'/world/{self._world_name}/set_pose', req, Pose, Boolean, 5000)
+        req.orientation.z = float(np.sin(yaw / 2.0))
+        req.orientation.w = float(np.cos(yaw / 2.0))
+        result, response = self._gz_node.request(f'/world/{self._world_name}/set_pose', req, Pose, Boolean, 6000)
         if not result:
             self._logger.warn(f"Set_pose request failed/timed out for {name}")
             return False
         return response.data
     
     def remove_leftover_obstacles(self) -> None:
-        result, scene = self._gz_node.request(f'/world/{self._world_name}/scene/info', Empty(), Empty, Scene, 5000)
+        result, scene = self._gz_node.request(f'/world/{self._world_name}/scene/info', Empty(), Empty, Scene, 6000)
         if not result:
             self._logger.warn("Couldn't read scene info - leftover obstacles not removed")
             return
@@ -161,28 +175,30 @@ class ObjectController:
         self.spawned_map_name = None
         self.static_map_occupancy_grid.clear()
 
-    def randomize_static_obstacle_positions(self, area_size: float) -> list:
+    def randomize_static_obstacle_positions(self, area_size: float, min_distance: float = 2.0) -> list:
         positions = []
         while len(positions) < self._stage_settings.static_obstacles_num:
-            position = (np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2))
-            if not self.main_occupancy_grid.is_free(position[0], position[1]):
+            x, y = np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2)
+            if not self.main_occupancy_grid.is_free(x, y):
                 continue
-            elif position in positions:
+            if any(np.hypot(x - px, y - py) < min_distance for px, py in positions if positions is not None):
                 continue
-            positions.append(position)
+            positions.append((x, y))
         return positions
 
-    def randomize_dynamic_obstacle_positions(self, area_size: float) -> list:
+    def randomize_dynamic_obstacle_positions(self, area_size: float, min_distance: float = 2.0) -> list:
+        occupied_positions = [(float(x), float(y)) for x, y in self.static_obstacle_positions]
         positions_orientations = []
         while len(positions_orientations) < self._stage_settings.dynamic_obstacles_num:
-            position_orientation = (np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2), np.random.uniform(-np.pi, np.pi))
-            if not self.main_occupancy_grid.is_free(position_orientation[0], position_orientation[1]):
+            x, y = np.random.randint(-area_size / 2, area_size / 2), np.random.randint(-area_size / 2, area_size / 2)
+            if not self.main_occupancy_grid.is_free(x, y):
                 continue
-            elif position_orientation in positions_orientations:
+            if any(np.hypot(x - ox, y - oy) < min_distance for ox, oy in occupied_positions):
                 continue
-            positions_orientations.append(position_orientation)
+            positions_orientations.append((x, y, np.random.uniform(-np.pi, np.pi)))
+            occupied_positions.append((float(x), float(y)))
         speeds = np.random.uniform(self._stage_settings.min_obstacle_speed, self._stage_settings.max_obstacle_speed, size = len(positions_orientations))
-        return zip(positions_orientations, speeds)
+        return list(zip(positions_orientations, speeds))
 
     def spawn_static_obstacles(self, area_size: float) -> None:
         self.static_obstacle_positions = self.randomize_static_obstacle_positions(area_size)
@@ -197,14 +213,15 @@ class ObjectController:
             name = f'dynamic_obstacle_{self._spawn_generation}_{i}'
             topic = f'/model/dynamic_obstacle_{i}/cmd_vel'
             sdf = self._dynamic_rect_obstacle_sdf.replace('/model/dynamic_obstacle_rectangle/cmd_vel', topic)
-            if not self.create_object(name, sdf, (x, y, 1.1), yaw):
+            if not self.create_object(name, sdf, (x, y, 1.1), yaw, False):
                 continue
             self._spawned_dynamic.append(name)
+            self.dynamic_obstacles_initial_occupancy_grid.place_obstacle(Obstacle(name, float(x), float(y), 1.0, 1.0))
             if topic not in self._dynamic_publishers:
                 self._dynamic_publishers[topic] = self._gz_node.advertise(topic, GZTwist)
             msg = GZTwist()
             msg.linear.x = float(speed)
-            self._dynamic_velocities[topic] = msg
+            self._dynamic_velocities[name] = (topic, msg)
 
     def spawn_obstacles(self, area_size: float) -> None:
         self._spawn_generation += 1
@@ -224,10 +241,26 @@ class ObjectController:
         self._spawned_dynamic.clear()
         self._dynamic_velocities.clear()
         self.dynamic_obstacles_initial_occupancy_grid.clear()
+        self.dynamic_bounce_grid.clear()
+        self._dynamic_positions.clear()
+
+    def dynamic_positions_listener(self, msg: Pose_V) -> None:
+        for pose in msg.pose:
+            if pose.name.startswith('dynamic_obstacle_'):
+                self._dynamic_positions[pose.name] = (pose.position.x, pose.position.y, pose.orientation.w, pose.orientation.x, pose.orientation.y, pose.orientation.z)
 
     def set_velocity_for_dynamic_obstacles(self) -> None:
-        for topic, msg in self._dynamic_velocities.items():
-            self._dynamic_publishers[topic].publish(msg)
+        velocities = list(self._dynamic_velocities.items())
+        states = {}
+        for name, (topic, msg) in velocities:
+            pose = self._dynamic_positions.get(name)
+            if pose is None:
+                continue
+            x, y, qw, qx, qy, qz = pose
+            yaw = np.arctan2(2.0*(qw*qz + qx*qy), 1.0 - 2.0*(qy**2 + qz**2))
+            states[name] = (x, y, yaw, msg.linear.x)
+        new_yaws = {name: state[2] for name, state in states.items()}
+        self.collision_engine.set_velocity(states, new_yaws, self.dynamic_bounce_grid, self._dynamic_publishers, self.set_entity_pose, velocities)
 
     def spawn_markers(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray) -> None:
         self.create_object('start_object', self._start_object_sdf, (start_coordinates[0], start_coordinates[1], 0.0))
@@ -250,9 +283,12 @@ class ObjectController:
         pos_or_vel = self.randomize_dynamic_obstacle_positions(area_size)
         self.dynamic_obstacles_init_pos_or_vel = pos_or_vel
         ok = True
-        for name, ((x, y, _), _) in zip(self._spawned_dynamic, pos_or_vel):
-            ok &= self.set_entity_pose(name, np.array([x, y]), 1.1)
+        for name, ((x, y, yaw), speed) in zip(self._spawned_dynamic, pos_or_vel):
+            ok &= self.set_entity_pose(name, np.array([x, y]), 1.1, yaw)
             self.dynamic_obstacles_initial_occupancy_grid.place_obstacle(Obstacle(name, float(x), float(y), 1.0, 1.0))
+            if name in self._dynamic_velocities:
+                _, msg = self._dynamic_velocities[name]
+                msg.linear.x = float(speed)
         return ok
 
     def place_markers_and_robot(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray) -> bool:

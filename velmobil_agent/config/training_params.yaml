@@ -21,23 +21,23 @@ simulation_manager:
         map: "velmobil_gym_mini"
         static_obstacles_num: 3
         dynamic_obstacles_num: 3
-        min_obstacle_speed: 1.2
-        max_obstacle_speed: 2.5
+        min_obstacle_speed: 0.5
+        max_obstacle_speed: 0.8
         goal_distance: 6.0
         goal_tolerance: 0.6
       s2:
         map: "curved_corridors"
         static_obstacles_num: 0
         dynamic_obstacles_num: 3
-        min_obstacle_speed: 1.2
-        max_obstacle_speed: 2.5
+        min_obstacle_speed: 0.6
+        max_obstacle_speed: 0.9
         goal_distance: 7.0
         goal_tolerance: 0.6
       s3:
         map: "four_way_hallway"
         static_obstacles_num: 0
         dynamic_obstacles_num: 3
-        min_obstacle_speed: 1.2
-        max_obstacle_speed: 2.5
+        min_obstacle_speed: 0.7
+        max_obstacle_speed: 1.0
         goal_distance: 8.0
         goal_tolerance: 0.7
