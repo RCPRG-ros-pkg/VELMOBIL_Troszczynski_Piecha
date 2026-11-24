@@ -3,7 +3,7 @@ from velmobil_agent.occupancy_grid.OccupancyGrid import OccupancyGrid
 
 
 class CollisionEngine:
-    def __init__(self, dt: float = 0.5, static_contact_param: float = 0.7, dynamic_contact_param: float = 1.4):
+    def __init__(self, dt: float = 0.5, static_contact_param: float = 0.25, dynamic_contact_param: float = 0.65):
         self.dt = dt
         self.static_contact_param = static_contact_param
         self.dynamic_contact_param = dynamic_contact_param

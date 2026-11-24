@@ -4,11 +4,15 @@ from launch import LaunchDescription
 from launch.actions import RegisterEventHandler, TimerAction
 from launch.event_handlers import OnProcessStart
 from launch_ros.actions import Node
+from velmobil_agent.common.launch_utils import max_dynamic_obstacles, create_bridges_for_dynamic_obstacles
 
 
 def generate_launch_description():
     pkg = get_package_share_directory('velmobil_agent')
     params_file = os.path.join(pkg, 'config', 'training_params.yaml')
+    dynamic_obstacles_number = max_dynamic_obstacles(params_file)
+
+    bridges = create_bridges_for_dynamic_obstacles(dynamic_obstacles_number)
 
     manager = Node(
         package='velmobil_agent',
@@ -27,7 +31,7 @@ def generate_launch_description():
         emulate_tty=True,
     )
 
-    return LaunchDescription([
+    return LaunchDescription(bridges + [
         manager,
         RegisterEventHandler(OnProcessStart(
             target_action=manager,

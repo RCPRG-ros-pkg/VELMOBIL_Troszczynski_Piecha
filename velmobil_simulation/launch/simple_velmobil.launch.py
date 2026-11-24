@@ -146,7 +146,6 @@ def generate_launch_description():
             '/world/velmobil_arena/set_pose@ros_gz_interfaces/srv/SetEntityPose',
             '/world/velmobil_arena/create@ros_gz_interfaces/srv/SpawnEntity',
             '/world/velmobil_arena/remove@ros_gz_interfaces/srv/DeleteEntity',
-            '/model/dynamic_obstacle_rectangle/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'
         ],
         remappings=[('/model/velmobil/tf', '/tf')],
