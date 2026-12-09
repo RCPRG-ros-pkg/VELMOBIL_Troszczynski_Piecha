@@ -289,7 +289,7 @@ class AgentInferenceDRL(Node):
 
     def predict_action(self, data):
         self.latest_full_state = data
-        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["odom"]["normalized_distance"]]).astype(np.float32)
+        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["lidar"]["difference_processed_ranges"], data["odom"]["normalized_distance"]]).astype(np.float32)
         self.new_data_event.set()
 
     def step_simulation(self):

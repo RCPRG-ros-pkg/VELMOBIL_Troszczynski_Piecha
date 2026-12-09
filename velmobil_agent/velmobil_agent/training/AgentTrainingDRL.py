@@ -96,12 +96,14 @@ class AgentTrainingDRL(Node, gym.Env):
         self.lidar_sub = self.create_subscription(LaserScan, "/lidar_fusion", self.robot_state_data_manager.lidar_state_data.acquire_data, qos_profile_sensor_data)
         self.odom_sub = self.create_subscription(Odometry, "/model/velmobil/odometry_with_covariance", self.robot_state_data_manager.odom_state_data.acquire_data, 10)
         self.robot_state_data_manager.odom_state_data.set_current_goal(self.goal_position)   ### TEMP!!!
-
-        self.observation_space = Box(low=-np.inf, high=np.inf, shape=(90 + 5,), dtype=np.float32)
+        self.input_size = 185 ## REFACTOR NEEDED!!!!
+        self.observation_space = Box(low=-np.inf, high=np.inf, shape=(self.input_size,), dtype=np.float32)
 
     def predict_action(self, data):
         self.latest_full_state = data
-        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["odom"]["normalized_distance"]]) # 90(processed-lidar) + 5(norm-distance,norm-bearing,vx,vy,omega)
+        # REFACTOR NEEDEDD!!!
+        # self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["odom"]["normalized_distance"]]) # 90(processed-lidar) + 5(norm-distance,norm-bearing,vx,vy,omega)
+        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["lidar"]["difference_processed_ranges"], data["odom"]["normalized_distance"]]) # 90(processed-lidar) +90(previous-processed-lidar) + 5(norm-distance,norm-bearing,vx,vy,omega)
         self.new_data_event.set()
 
     def reset(self, *, seed=None, options=None):
@@ -249,7 +251,9 @@ class AgentTrainingDRL(Node, gym.Env):
     def compute_step_result(self):
         training_signals = TrainingSignals(
             raw_lidar=self.latest_full_state["lidar"]["raw_ranges"],
+            previous_processed_ranges=self.latest_full_state["lidar"]["previous_processed_ranges"],
             processed_ranges=self.latest_full_state["lidar"]["processed_ranges"],
+            difference_processed_ranges=self.latest_full_state["lidar"]["difference_processed_ranges"],
             goal_distance=self.latest_full_state["odom"]["current_distance"],
             normalized_goal_distance=self.latest_full_state["odom"]["normalized_distance"][0],
             normalized_bearing=self.latest_full_state["odom"]["normalized_distance"][1],

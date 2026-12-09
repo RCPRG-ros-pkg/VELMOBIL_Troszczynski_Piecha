@@ -73,13 +73,24 @@ class LidarStateData(RobotStateData):
         self.range_min = 0.06
         self.min_pool = MinPooling(360, 90)
         self.ipaprecn = IPAPRecN(beta=0.0)
+        self.processed_ranges = None
+        self.previous_processed_ranges = None
+
+    def zero_last_acquired_timestamp(self):
+        self.last_acquired_timestamp = 0.0
+        self.previous_processed_ranges = None
 
     def convert_acquired_data(self, data: LaserScan):
         lidar_data = {}
         lidar_data["raw_ranges"] = np.nan_to_num(np.array(data.ranges), nan=self.range_max, posinf=self.range_max, neginf=self.range_min)
         ranges_clipped = np.clip(lidar_data["raw_ranges"], self.range_min, self.range_max)
         lidar_data["lin_norm_ranges"] = (ranges_clipped - self.range_min) / (self.range_max - self.range_min)
-        lidar_data["processed_ranges"] = self.ipaprecn.process(self.min_pool.process(ranges_clipped)) # IPAPRecN + MinPooling
+        self.processed_ranges = self.ipaprecn.process(self.min_pool.process(ranges_clipped)) # IPAPRecN + MinPooling
+        lidar_data["processed_ranges"] = self.processed_ranges
+        lidar_data["previous_processed_ranges"] = self.previous_processed_ranges if self.previous_processed_ranges is not None else self.processed_ranges
+        # Difference must be computed BEFORE previous_processed_ranges is overwritten with the current scan
+        lidar_data["difference_processed_ranges"] = self.processed_ranges - lidar_data["previous_processed_ranges"]
+        self.previous_processed_ranges = self.processed_ranges.copy()
         return lidar_data
 
 
@@ -165,13 +176,14 @@ class RobotStateDataManager:
 
 
 class RobotActionDataManager:
-    def __init__(self, agent_node: Node):
+    def __init__(self, agent_node: Node, speed_cap_linear: float = 0.2, speed_cap_angular: float = 0.2):
         self.agent_node = agent_node
+        self.speed_cap_linear = speed_cap_linear
+        self.speed_cap_angular = speed_cap_angular
 
     def send_action_data(self, action_data):
         msg = Twist()
-        # self.get_logger().info(f"{type(float(action_data[0]))}")
-        msg.linear.x = float(action_data[0])
-        msg.linear.y = float(action_data[1])
-        msg.angular.z = float(action_data[2])
+        msg.linear.x = np.clip(float(action_data[0]), -self.speed_cap_linear, self.speed_cap_linear)
+        msg.linear.y = np.clip(float(action_data[1]), -self.speed_cap_linear, self.speed_cap_linear)
+        msg.angular.z = np.clip(float(action_data[2]), -self.speed_cap_angular, self.speed_cap_angular)
         self.agent_node.cmd_vel_pub.publish(msg) 
