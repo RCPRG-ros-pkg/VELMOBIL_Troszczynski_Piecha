@@ -3,7 +3,10 @@ agent_inference_drl_node:
     max_navigation_time: 60.0
     abort_on_collision: true
     collision_range: 0.8
+    linear_speed_cap: 0.7
+    angular_speed_cap: 0.7
     trained_model_name: "PPO_trained_policy_15112026_1323"
+    observation_configuration_class_name: "LidarOdomOnly"         # velmobil_agent/common/observation_configuration.py - must match the one the model was trained with
     
 
 simulation_manager:

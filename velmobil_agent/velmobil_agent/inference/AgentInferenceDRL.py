@@ -8,6 +8,7 @@ from rclpy.action import ActionServer, ActionClient, CancelResponse, GoalRespons
 from rclpy.callback_groups import ReentrantCallbackGroup
 from velmobil_agent.common.RobotStateData import RobotStateDataManager, RobotActionDataManager
 from velmobil_agent.common.Model import Model
+from velmobil_agent.common.observation_configuration import ObservationConfiguration
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Twist, PoseStamped
 from sensor_msgs.msg import LaserScan
@@ -46,6 +47,7 @@ class AgentInferenceDRL(Node):
         self.max_navigation_time = self.get_parameter("max_navigation_time").value
         self.abort_on_collision = self.get_parameter("abort_on_collision").value
         self.collision_range = self.get_parameter("collision_range").value
+        self.observation_constructor = ObservationConfiguration.choose_observation_configuration(self.get_parameter("observation_configuration_class_name").value)
 
         self.start_position = np.array([0.0, 0.0])
         self.goal_position = np.array([0.0, 0.0])
@@ -72,7 +74,7 @@ class AgentInferenceDRL(Node):
         self.latest_action = None
         self.active_goal_handle = None
         self.current_goal_pose = None
-        self.robot_action_data_manager = RobotActionDataManager(self)
+        self.robot_action_data_manager = RobotActionDataManager(self, speed_cap_linear=self.get_parameter("linear_speed_cap").value, speed_cap_angular=self.get_parameter("angular_speed_cap").value)
         self.cmd_vel_pub = self.create_publisher(Twist, "/cmd_vel", 10)
 
     def initialize_state_utils(self):
@@ -289,7 +291,7 @@ class AgentInferenceDRL(Node):
 
     def predict_action(self, data):
         self.latest_full_state = data
-        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["lidar"]["difference_processed_ranges"], data["odom"]["normalized_distance"]]).astype(np.float32)
+        self.latest_state = self.observation_constructor(self.latest_full_state).astype(np.float32)
         self.new_data_event.set()
 
     def step_simulation(self):

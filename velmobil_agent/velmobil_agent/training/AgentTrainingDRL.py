@@ -17,6 +17,7 @@ from velmobil_interfaces.srv import StageModification
 from std_srvs.srv import Trigger
 from velmobil_agent.common.logs_creators import save_training_episode, record_outcome_elapsed_time_while_training
 from velmobil_agent.training.reward_function import TrainingSignals, RewardFunction
+from velmobil_agent.common.observation_configuration import ObservationConfiguration
 
 """
 Agent Training DRL
@@ -74,6 +75,8 @@ class AgentTrainingDRL(Node, gym.Env):
         self.quick_reroll_episode_rate = self.get_parameter('quick_reroll_episode_rate').value
         self.hard_reroll_episode_rate = self.get_parameter('hard_reroll_episode_rate').value
 
+
+        self.observation_constructor = ObservationConfiguration.choose_observation_configuration(self.get_parameter("observation_configuration_class_name").value)
         self.initialize_action_utils()
         self.initialize_state_utils()
 
@@ -84,7 +87,7 @@ class AgentTrainingDRL(Node, gym.Env):
 
 
     def initialize_action_utils(self):
-        self.robot_action_data_manager = RobotActionDataManager(self)
+        self.robot_action_data_manager = RobotActionDataManager(self,speed_cap_linear=self.get_parameter("linear_speed_cap").value, speed_cap_angular=self.get_parameter("angular_speed_cap").value)
         self.cmd_vel_pub = self.create_publisher(Twist, "/cmd_vel", 1)
 
         self.action_space = Box(low=np.array([-1.0, -1.0, -1.0]),
@@ -96,14 +99,11 @@ class AgentTrainingDRL(Node, gym.Env):
         self.lidar_sub = self.create_subscription(LaserScan, "/lidar_fusion", self.robot_state_data_manager.lidar_state_data.acquire_data, qos_profile_sensor_data)
         self.odom_sub = self.create_subscription(Odometry, "/model/velmobil/odometry_with_covariance", self.robot_state_data_manager.odom_state_data.acquire_data, 10)
         self.robot_state_data_manager.odom_state_data.set_current_goal(self.goal_position)   ### TEMP!!!
-        self.input_size = 185 ## REFACTOR NEEDED!!!!
-        self.observation_space = Box(low=-np.inf, high=np.inf, shape=(self.input_size,), dtype=np.float32)
+        self.observation_space = Box(low=-np.inf, high=np.inf, shape=(self.observation_constructor.input_size,), dtype=np.float32)
 
     def predict_action(self, data):
         self.latest_full_state = data
-        # REFACTOR NEEDEDD!!!
-        # self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["odom"]["normalized_distance"]]) # 90(processed-lidar) + 5(norm-distance,norm-bearing,vx,vy,omega)
-        self.latest_state = np.concatenate([data["lidar"]["processed_ranges"], data["lidar"]["difference_processed_ranges"], data["odom"]["normalized_distance"]]) # 90(processed-lidar) +90(previous-processed-lidar) + 5(norm-distance,norm-bearing,vx,vy,omega)
+        self.latest_state = self.observation_constructor(self.latest_full_state).astype(np.float32)
         self.new_data_event.set()
 
     def reset(self, *, seed=None, options=None):

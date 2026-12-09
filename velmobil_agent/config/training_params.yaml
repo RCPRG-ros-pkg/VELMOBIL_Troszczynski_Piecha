@@ -6,11 +6,13 @@ agent_training_drl_node:
     stage_shift_episodes: [20, 30] # episodes for stage upshift
     quick_reroll_episode_rate: 10 # goal_position + start_position reroll
     hard_reroll_episode_rate: 15 # whole stage reroll
-    linear_speed_cap: 0.2
-    angular_speed_cap: 0.2 
-    reward_function_class_name: "ObstacleProximityIPAPRecNwithDeterativeReward" # velmobil_agent/utilities/reward_function.py
-    algorithm_name: "PPO"                                         # velmobil_agent/utilities/model_configuration.py (pt.1)
-    algorithm_configuration: "5"                                  # velmobil_agent/utilities/model_configuration.py (pt.2)
+    linear_speed_cap: 0.7
+    angular_speed_cap: 0.7 
+    reward_function_class_name: "ObstacleProximityIPAPRecNwithDeterativeReward" # velmobil_agent/training/reward_function.py
+    observation_configuration_class_name: "LidarLidaroldOdom"     # velmobil_agent/common/observation_configuration.py
+    algorithm_name: "PPO"                                         # velmobil_agent/common/model_configuration.py (pt.1)
+    algorithm_configuration: "5"                                  # velmobil_agent/common/model_configuration.py (pt.2)
+
 
 
 simulation_manager:
