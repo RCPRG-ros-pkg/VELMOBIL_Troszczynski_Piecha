@@ -10,7 +10,7 @@ class ModelConfig(ABC):
         self.net_arch: dict = {}
 
     @abstractmethod
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         pass
 
     @classmethod
@@ -35,9 +35,9 @@ class PPOConfig1(ModelConfig):
         self.net_arch["pi"] = [128, 128]
         self.net_arch["vf"] = [128, 128]
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.tanh, optimizer_class = optax.adam), None)
+            activation_fn = nn.tanh, optimizer_class = optax.adam))
 
 
 class PPOConfig2(ModelConfig):
@@ -52,9 +52,9 @@ class PPOConfig2(ModelConfig):
         self.net_arch["pi"] = [256, 256]
         self.net_arch["vf"] = [256, 256] 
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.tanh, optimizer_class = optax.adam), None)
+            activation_fn = nn.tanh, optimizer_class = optax.adam))
 
 
 class PPOConfig3(ModelConfig):
@@ -70,9 +70,9 @@ class PPOConfig3(ModelConfig):
         self.net_arch["pi"] = [128, 128]
         self.net_arch["vf"] = [256, 256] # HEY I dont think Its gonna perform better. Most papers have same sizes of layers. They might only have a bit more layers.
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.tanh, optimizer_class = optax.adam), None)
+            activation_fn = nn.tanh, optimizer_class = optax.adam))
 
 
 class PPOConfig4(ModelConfig):
@@ -87,9 +87,9 @@ class PPOConfig4(ModelConfig):
         self.net_arch["pi"] = [128, 128, 128]
         self.net_arch["vf"] = [128, 128, 128] 
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.leaky_relu, optimizer_class = optax.adam), None)
+            activation_fn = nn.leaky_relu, optimizer_class = optax.adam))
 
 
 class PPOConfig5(ModelConfig):
@@ -104,10 +104,30 @@ class PPOConfig5(ModelConfig):
         self.net_arch["pi"] = [256, 256, 128]
         self.net_arch["vf"] = [256, 256, 128]
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.leaky_relu, optimizer_class = optax.adam), None)
+            activation_fn = nn.leaky_relu, optimizer_class = optax.adam))
 
+
+class PPOConfig6(ModelConfig):
+    def __init__(self, total_timesteps):
+        super().__init__("PPO", total_timesteps)
+        self.hiperparams["learning_rate"] = 3e-4
+        self.hiperparams["batch_size"] = 64
+        self.hiperparams["n_steps"] = 2048
+        self.hiperparams["n_epochs"] = 10
+        self.hiperparams["gamma"] = 0.99
+
+        self.net_arch["pi"] = [128, 128]
+        self.net_arch["vf"] = [128, 128]
+    
+    def __call__(self) -> tuple[int, dict, dict]:
+        return (self.total_timesteps, self.hiperparams, dict(
+            net_arch = self.net_arch, 
+            activation_fn = nn.tanh, 
+            optimizer_class = optax.adam,
+            features_extractor_kwargs=dict(features_dim=256)
+        ))
 
 
 
@@ -128,6 +148,6 @@ class SACConfig1(ModelConfig):
         self.net_arch["pi"] = [256, 256]
         self.net_arch["qf"] = [256, 256] 
     
-    def __call__(self) -> tuple[int, dict, dict, nn.Module | None]:
+    def __call__(self) -> tuple[int, dict, dict]:
         return (self.total_timesteps, self.hiperparams, dict(net_arch = self.net_arch, 
-            activation_fn = nn.relu, optimizer_class = optax.adam), None)
+            activation_fn = nn.relu, optimizer_class = optax.adam))

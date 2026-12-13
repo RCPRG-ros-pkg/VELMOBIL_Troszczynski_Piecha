@@ -16,7 +16,7 @@ from nav2_msgs.action import NavigateToPose
 from action_msgs.msg import GoalStatus
 from velmobil_interfaces.srv import InferenceScenario
 import time
-from velmobil_agent.common.logs_creators import save_trial_outputs, evaluation_summary, record_outcome_elapsed_time_while_inference
+from velmobil_agent.utils.logs_creators import save_trial_outputs, evaluation_summary, record_outcome_elapsed_time_while_inference
 from ros_gz_interfaces.srv import ControlWorld
 
 

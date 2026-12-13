@@ -1,46 +1,56 @@
 agent_training_drl_node:
   ros__parameters:
     seed: 0
-    total_timesteps: 250000
-    max_steps_per_episode: 250
-    stage_shift_episodes: [20, 30] # episodes for stage upshift
+    total_timesteps: 1500000
+    max_steps_per_episode: 400
+    stage_shift_episodes: [400, 1900, 3400] # episodes for stage upshift
     quick_reroll_episode_rate: 10 # goal_position + start_position reroll
     hard_reroll_episode_rate: 15 # whole stage reroll
     linear_speed_cap: 0.7
     angular_speed_cap: 0.7 
     reward_function_class_name: "ObstacleProximityIPAPRecNwithDeterativeReward" # velmobil_agent/training/reward_function.py
-    observation_configuration_class_name: "LidarLidaroldOdom"     # velmobil_agent/common/observation_configuration.py
+    observation_configuration_class_name: "ThreeLastFramesLidarOdom"     # velmobil_agent/common/observation_configuration.py
     algorithm_name: "PPO"                                         # velmobil_agent/common/model_configuration.py (pt.1)
-    algorithm_configuration: "5"                                  # velmobil_agent/common/model_configuration.py (pt.2)
-
+    algorithm_configuration: "6"                                  # velmobil_agent/common/model_configuration.py (pt.2)
+    feature_extractor_class_name: "FeatureExtractor1"
+    actor_class_name: "Actor1"
+    critic_class_name: "Critic1"
 
 
 simulation_manager:
   ros__parameters:
     seed: 0
     arena_size: 12
-    stage_names: ["s1", "s2", "s3"]
+    stage_names: ["s1", "s2", "s3", "s4"]
     stages:
       s1:
         map: "velmobil_gym_mini"
-        static_obstacles_num: 3
-        dynamic_obstacles_num: 3
+        static_obstacles_num: 0
+        dynamic_obstacles_num: 0
         min_obstacle_speed: 0.5
         max_obstacle_speed: 0.8
-        goal_distance: 6.0
+        goal_distance: 5.0
         goal_tolerance: 0.6
       s2:
         map: "curved_corridors"
         static_obstacles_num: 0
-        dynamic_obstacles_num: 3
+        dynamic_obstacles_num: 0
         min_obstacle_speed: 0.6
         max_obstacle_speed: 0.9
-        goal_distance: 7.0
+        goal_distance: 6.0
         goal_tolerance: 0.6
       s3:
         map: "four_way_hallway"
         static_obstacles_num: 0
-        dynamic_obstacles_num: 3
+        dynamic_obstacles_num: 0
+        min_obstacle_speed: 0.7
+        max_obstacle_speed: 1.0
+        goal_distance: 7.0
+        goal_tolerance: 0.7
+      s4:
+        map: "columned"
+        static_obstacles_num: 0
+        dynamic_obstacles_num: 0
         min_obstacle_speed: 0.7
         max_obstacle_speed: 1.0
         goal_distance: 8.0

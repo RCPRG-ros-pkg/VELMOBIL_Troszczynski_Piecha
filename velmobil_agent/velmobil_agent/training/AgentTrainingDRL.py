@@ -15,7 +15,7 @@ from gymnasium.spaces import Box
 from ros_gz_interfaces.srv import ControlWorld
 from velmobil_interfaces.srv import StageModification
 from std_srvs.srv import Trigger
-from velmobil_agent.common.logs_creators import save_training_episode, record_outcome_elapsed_time_while_training
+from velmobil_agent.utils.logs_creators import save_training_episode, record_outcome_elapsed_time_while_training
 from velmobil_agent.training.reward_function import TrainingSignals, RewardFunction
 from velmobil_agent.common.observation_configuration import ObservationConfiguration
 

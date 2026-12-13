@@ -4,6 +4,7 @@ import numpy as np
 import rclpy
 import threading
 from rclpy.node import Node
+from collections import deque
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Twist
 from sensor_msgs.msg import LaserScan
@@ -75,10 +76,12 @@ class LidarStateData(RobotStateData):
         self.ipaprecn = IPAPRecN(beta=0.0)
         self.processed_ranges = None
         self.previous_processed_ranges = None
+        self.three_frames_processed_ranges = deque(maxlen = 3)
 
     def zero_last_acquired_timestamp(self):
         self.last_acquired_timestamp = 0.0
         self.previous_processed_ranges = None
+        self.three_frames_processed_ranges.clear()
 
     def convert_acquired_data(self, data: LaserScan):
         lidar_data = {}
@@ -87,6 +90,11 @@ class LidarStateData(RobotStateData):
         lidar_data["lin_norm_ranges"] = (ranges_clipped - self.range_min) / (self.range_max - self.range_min)
         self.processed_ranges = self.ipaprecn.process(self.min_pool.process(ranges_clipped)) # IPAPRecN + MinPooling
         lidar_data["processed_ranges"] = self.processed_ranges
+        if not self.three_frames_processed_ranges:
+            self.three_frames_processed_ranges.extend(self.processed_ranges.copy() for _ in range(3))
+        else:
+            self.three_frames_processed_ranges.append(self.processed_ranges.copy())
+        lidar_data["three_last_frames_processed_ranges"] = np.concatenate(self.three_frames_processed_ranges)
         lidar_data["previous_processed_ranges"] = self.previous_processed_ranges if self.previous_processed_ranges is not None else self.processed_ranges
         # Difference must be computed BEFORE previous_processed_ranges is overwritten with the current scan
         lidar_data["difference_processed_ranges"] = self.processed_ranges - lidar_data["previous_processed_ranges"]
@@ -117,7 +125,7 @@ class OdomStateData(RobotStateData):
         relative_goal_pose = np.array([self.current_goal[0] - odom_data["current_pose"][0], self.current_goal[1] - odom_data["current_pose"][1]])
         bearing_raw = np.arctan2(relative_goal_pose[1], relative_goal_pose[0]) - yaw
         odom_data["bearing"] = np.arctan2(np.sin(bearing_raw), np.cos(bearing_raw)) # Right now bearing is linearly normalized. Maybe it should be nonlinear...
-        odom_data["normalized_distance"] = np.concatenate([np.array([odom_data["current_distance"] / self.max_distance, odom_data["bearing"] / np.pi]), odom_data["current_velocity"]])
+        odom_data["normalized_distance"] = np.concatenate([np.array([odom_data["current_distance"] / self.max_distance, odom_data["bearing"] / np.pi]), odom_data["current_velocity"] / np.array([0.7, 0.7, 0.7])]) # normalized
         return odom_data
 
 
