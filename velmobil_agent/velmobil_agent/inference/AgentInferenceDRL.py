@@ -46,7 +46,6 @@ class AgentInferenceDRL(Node):
 
         self.max_navigation_time = self.get_parameter("max_navigation_time").value
         self.abort_on_collision = self.get_parameter("abort_on_collision").value
-        self.collision_range = self.get_parameter("collision_range").value
         self.observation_constructor = ObservationConfiguration.choose_observation_configuration(self.get_parameter("observation_configuration_class_name").value)
 
         self.start_position = np.array([0.0, 0.0])
@@ -254,11 +253,13 @@ class AgentInferenceDRL(Node):
                 self.stop_robot()
                 self.get_logger().info(f"Goal Reached in {elapsed:.2f}s")
                 return NavigateToPose.Result()
-            if self.abort_on_collision and bool(np.any(self.latest_full_state["lidar"]["raw_ranges"] < self.collision_range)):
+            if self.abort_on_collision and bool(np.any(self.latest_full_state["lidar"]["raw_ranges"] < self.latest_full_state["lidar"]["collision_ranges"])):
                 record_outcome_elapsed_time_while_inference(self, "collision", elapsed)
                 goal_handle.abort()
                 self.stop_robot()
-                self.get_logger().warn(f"Goal Aborted - obstacle closer than {self.collision_range:.2f}m")
+                lidar = self.latest_full_state["lidar"]
+                penetration = float(np.max(lidar["collision_ranges"] - lidar["raw_ranges"]))
+                self.get_logger().warn(f"Goal Aborted - obstacle inside robot footprint (penetration {penetration:.2f}m)")
                 return NavigateToPose.Result()
             feedback_msg.distance_remaining = float(self.latest_full_state["odom"]["current_distance"])
             feedback_msg.current_pose = self.current_pose_stamped(self.latest_full_state["odom"]["current_pose"])

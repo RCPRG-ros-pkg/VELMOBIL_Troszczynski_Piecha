@@ -12,6 +12,8 @@ from stable_baselines3.common.callbacks import CheckpointCallback
 TIME = datetime.now().strftime('%d%m%Y_%H%M')
 TRAINING_SAVE_PATH = f"src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/logs/training_logs/"
 
+SAVE_FREQUENCE = 50000
+
 
 def main():
     rclpy.init()
@@ -33,7 +35,8 @@ def main():
                   verbose=1,
                   seed=agent_training_drl_node.get_parameter('seed').value)
     try:
-        model.train(callback=CheckpointCallback(save_freq=50_000, save_path="src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/checkpoints/", name_prefix="PPO"))
+        model.train(callback = CheckpointCallback(save_freq = SAVE_FREQUENCE, save_path="src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/checkpoints/", 
+                                                name_prefix = f"PPO_{datetime.now().strftime('%d%m%Y_%H%M')}"))
         model_save_filepath = f"src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/{agent_training_drl_node.get_parameter('algorithm_name').value}_trained_policy_{TIME}"
         model.save(model_save_filepath)
     except KeyboardInterrupt:

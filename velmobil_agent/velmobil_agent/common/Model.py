@@ -29,7 +29,8 @@ class Model:
         self.critic_name = critic_name
         algorithm = getattr(sbx, algorithm_name)
         if model_path is not None:
-            self.algo = algorithm.load(model_path, env=env)
+            self.total_timesteps, hiperparams, _ = self.load_config(total_timesteps)
+            self.algo = algorithm.load(model_path, env=env, **hiperparams)
         elif env is not None:
             self.total_timesteps, hiperparams, policy_kwargs = self.load_config(total_timesteps)
             self.algo = algorithm("MlpPolicy", env, **hiperparams, policy_kwargs = policy_kwargs, **kwargs)

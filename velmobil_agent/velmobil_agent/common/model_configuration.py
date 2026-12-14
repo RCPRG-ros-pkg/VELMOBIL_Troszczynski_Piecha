@@ -112,10 +112,12 @@ class PPOConfig5(ModelConfig):
 class PPOConfig6(ModelConfig):
     def __init__(self, total_timesteps):
         super().__init__("PPO", total_timesteps)
+        self.hiperparams["ent_coef"] = 0.005
+        self.hiperparams["n_epochs"] = 5
+        self.hiperparams["target_kl"] = 0.02
         self.hiperparams["learning_rate"] = 3e-4
-        self.hiperparams["batch_size"] = 64
+        self.hiperparams["batch_size"] = 256
         self.hiperparams["n_steps"] = 2048
-        self.hiperparams["n_epochs"] = 10
         self.hiperparams["gamma"] = 0.99
 
         self.net_arch["pi"] = [128, 128]
@@ -126,6 +128,29 @@ class PPOConfig6(ModelConfig):
             net_arch = self.net_arch, 
             activation_fn = nn.tanh, 
             optimizer_class = optax.adam,
+            features_extractor_kwargs=dict(features_dim=256)
+        ))
+
+
+class PPOConfig7(ModelConfig):
+    def __init__(self, total_timesteps):
+        super().__init__("PPO", total_timesteps)
+        self.hiperparams["ent_coef"] = 0.001
+        self.hiperparams["n_epochs"] = 5
+        self.hiperparams["learning_rate"] = 3e-4
+        self.hiperparams["batch_size"] = 256
+        self.hiperparams["n_steps"] = 2048
+        self.hiperparams["gamma"] = 0.99
+
+        self.net_arch["pi"] = [128, 128]
+        self.net_arch["vf"] = [128, 128]
+    
+    def __call__(self) -> tuple[int, dict, dict]:
+        return (self.total_timesteps, self.hiperparams, dict(
+            net_arch = self.net_arch, 
+            activation_fn = nn.tanh, 
+            optimizer_class = optax.adam,
+            log_std_init = -0.5,
             features_extractor_kwargs=dict(features_dim=256)
         ))
 

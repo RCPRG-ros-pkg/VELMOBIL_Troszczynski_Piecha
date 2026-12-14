@@ -1,17 +1,21 @@
 agent_training_drl_node:
   ros__parameters:
     seed: 0
+    robot_front: 0.55
+    robot_back: 0.38 
+    robot_half_width: 0.48
+    collision_margin: 0.10
     total_timesteps: 1500000
     max_steps_per_episode: 400
-    stage_shift_episodes: [400, 1900, 3400] # episodes for stage upshift
-    quick_reroll_episode_rate: 10 # goal_position + start_position reroll
-    hard_reroll_episode_rate: 15 # whole stage reroll
+    stage_shift_episodes: [400, 1900, 4500] # episodes for stage upshift
+    quick_reroll_episode_rate: 20 # goal_position + start_position reroll
+    hard_reroll_episode_rate: 50 # whole stage reroll
     linear_speed_cap: 0.7
     angular_speed_cap: 0.7 
-    reward_function_class_name: "ObstacleProximityIPAPRecNwithDeterativeReward" # velmobil_agent/training/reward_function.py
+    reward_function_class_name: "RewardFunctionwithExplorationSupport" # velmobil_agent/training/reward_function.py
     observation_configuration_class_name: "ThreeLastFramesLidarOdom"     # velmobil_agent/common/observation_configuration.py
     algorithm_name: "PPO"                                         # velmobil_agent/common/model_configuration.py (pt.1)
-    algorithm_configuration: "6"                                  # velmobil_agent/common/model_configuration.py (pt.2)
+    algorithm_configuration: "7"                                  # velmobil_agent/common/model_configuration.py (pt.2)
     feature_extractor_class_name: "FeatureExtractor1"
     actor_class_name: "Actor1"
     critic_class_name: "Critic1"

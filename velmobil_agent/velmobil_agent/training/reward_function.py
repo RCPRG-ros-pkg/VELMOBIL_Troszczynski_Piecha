@@ -20,7 +20,7 @@ class TrainingSignals:
 
 class RewardFunction(ABC):
     @abstractmethod
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) ->  tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) ->  tuple[float, bool, bool]:
         pass
 
     @classmethod
@@ -32,13 +32,13 @@ class RewardFunction(ABC):
 
 
 class RewardFunction1(RewardFunction):
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) -> tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
         reach_goal_weight = 10.0
         crash_weight = -10.0
         step_weight = 0.002
         progress_weight = 2.0
 
-        collided = bool(np.any(signals.raw_lidar < collision_range))
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
         reached_goal = bool(signals.goal_distance < goal_tolerance)
 
         progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)
@@ -52,14 +52,14 @@ class RewardFunction1(RewardFunction):
 
 
 class RewardFunction2(RewardFunction):
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) -> tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
         reach_goal_weight = 10.0
         crash_weight = -10.0
         step_weight = 0.002
         progress_weight = 2.0
         bearing_weight = 0.002
 
-        collided = bool(np.any(signals.raw_lidar < collision_range))
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
         reached_goal = bool(signals.goal_distance < goal_tolerance)
 
         progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)
@@ -74,7 +74,7 @@ class RewardFunction2(RewardFunction):
 
 
 class RewardFunction3(RewardFunction):
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) -> tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
         reach_goal_weight = 10.0
         crash_weight = -10.0
         step_weight = 0.002
@@ -83,7 +83,7 @@ class RewardFunction3(RewardFunction):
         angular_velocity_weight = 0.000
         action_smoothness_weight = 0.02    
 
-        collided = bool(np.any(signals.raw_lidar < collision_range))
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
         reached_goal = bool(signals.goal_distance < goal_tolerance)
 
         progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)
@@ -101,7 +101,7 @@ class RewardFunction3(RewardFunction):
 
 
 class ObstacleProximityIPAPRecNReward(RewardFunction):
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) -> tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
         reach_goal_weight = 10.0
         crash_weight = -10.0
         step_weight = -0.02
@@ -111,7 +111,7 @@ class ObstacleProximityIPAPRecNReward(RewardFunction):
         action_smoothness_weight = 0.02  
         obstacle_proximity_weight = -0.02  
 
-        collided = bool(np.any(signals.raw_lidar < collision_range))
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
         reached_goal = bool(signals.goal_distance < goal_tolerance)
 
         progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)
@@ -131,7 +131,7 @@ class ObstacleProximityIPAPRecNReward(RewardFunction):
         return float(reward), collided, reached_goal
 
 class ObstacleProximityIPAPRecNwithDeterativeReward(RewardFunction):
-    def __call__(self, signals: TrainingSignals, collision_range: float, goal_tolerance: float) -> tuple[float, bool, bool]:
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
         reach_goal_weight = 10.0
         crash_weight = -10.0
         step_weight = -0.02
@@ -141,7 +141,38 @@ class ObstacleProximityIPAPRecNwithDeterativeReward(RewardFunction):
         action_smoothness_weight = 0.02  
         obstacle_proximity_weight = -0.02  
 
-        collided = bool(np.any(signals.raw_lidar < collision_range))
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
+        reached_goal = bool(signals.goal_distance < goal_tolerance)
+
+        progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)
+        if reached_goal:
+            reward = reach_goal_weight + progress_reward
+        elif collided:
+            reward = crash_weight
+        else:
+            bearing_reward = -bearing_weight * abs(signals.normalized_bearing)
+            # Similar to oscilatory-behavior punishment in paper https://arxiv.org/pdf/2004.03089
+            angular_velocity_reward = -angular_velocity_weight * abs(signals.angular_velocity) if abs(signals.angular_velocity) > 0.2 else 0.0 
+            # Closes Obstacle Proximity reward adjusted for IPAPRecN
+            closest_obstacle_proximity = np.max(signals.processed_ranges).item()
+            obstacle_proximity_reward = obstacle_proximity_weight * closest_obstacle_proximity if closest_obstacle_proximity > 0.25 else 0.0
+            action_smoothness_reward = -action_smoothness_weight * np.sum((signals.current_action_vector - signals.previous_action_vector) ** 2)
+            reward = step_weight + progress_reward + bearing_reward + angular_velocity_reward + action_smoothness_reward + obstacle_proximity_reward
+        return float(reward), collided, reached_goal
+
+
+class RewardFunctionwithExplorationSupport(RewardFunction):
+    def __call__(self, signals: TrainingSignals, collision_ranges: np.ndarray, goal_tolerance: float) -> tuple[float, bool, bool]:
+        reach_goal_weight = 10.0
+        crash_weight = -10.0
+        step_weight = -0.02
+        progress_weight = 2.0
+        bearing_weight = 0.02              
+        angular_velocity_weight = 0.01
+        action_smoothness_weight = 0.00
+        obstacle_proximity_weight = -0.02  
+
+        collided = bool(np.any(signals.raw_lidar < collision_ranges))
         reached_goal = bool(signals.goal_distance < goal_tolerance)
 
         progress_reward = progress_weight * (signals.previous_normalized_goal_distance - signals.normalized_goal_distance)

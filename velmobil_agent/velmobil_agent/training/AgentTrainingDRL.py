@@ -28,7 +28,6 @@ Agent Training DRL
 """
 WORLD_CONTROL_MULTI_STEP = 11
 SIMULATION_STEP_TIME = 0.01 # should be same as max_step_size in velmobil_arena.sdf file
-COLLISION_RANGE = 0.8
 
 # max_step_size = 0.01 => one sim step = 0.01s
 # LiDAR Rate : 20 Hz -> 0.05s 
@@ -263,7 +262,7 @@ class AgentTrainingDRL(Node, gym.Env):
             previous_action_vector=self.previous_action_vector
         )
 
-        reward, collided, reached_goal = self.reward_function(training_signals, COLLISION_RANGE, self.goal_tolerance)
+        reward, collided, reached_goal = self.reward_function(training_signals, self.latest_full_state["lidar"]["collision_ranges"], self.goal_tolerance)
 
         terminated = collided or reached_goal
         truncated = self.steps_this_episode >= self.max_steps_per_episode

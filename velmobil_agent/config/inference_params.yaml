@@ -1,19 +1,22 @@
 agent_inference_drl_node:
   ros__parameters:
-    max_navigation_time: 60.0
+    robot_front: 0.55
+    robot_back: 0.38 
+    robot_half_width: 0.48
+    collision_margin: 0.10
+    max_navigation_time: 100.0
     abort_on_collision: true
-    collision_range: 0.8
     linear_speed_cap: 0.7
     angular_speed_cap: 0.7
-    trained_model_name: "PPO_trained_policy_15112026_1323"
-    observation_configuration_class_name: "LidarOdomOnly"         # velmobil_agent/common/observation_configuration.py - must match the one the model was trained with
+    trained_model_name: "PPO_100000_steps"
+    observation_configuration_class_name: "ThreeLastFramesLidarOdom"         # velmobil_agent/common/observation_configuration.py - must match the one the model was trained with
     
 
 simulation_manager:
   ros__parameters:
     seed: 42
     arena_size: 12
-    stage_names: ["s1", "s2", "s3"]
+    stage_names: ["s1", "s2", "s3", "s4"]
     trials_per_stage: 50
     random_start_goal: true
     start_position: [0.0, 0.0]
@@ -26,7 +29,7 @@ simulation_manager:
         dynamic_obstacles_num: 0
         min_obstacle_speed: 1.2
         max_obstacle_speed: 2.5
-        goal_distance: 6.0
+        goal_distance: 5.0
         goal_tolerance: 0.6
       s2:
         map: "curved_corridors"
@@ -34,13 +37,21 @@ simulation_manager:
         dynamic_obstacles_num: 0
         min_obstacle_speed: 1.2
         max_obstacle_speed: 2.5
-        goal_distance: 7.0
+        goal_distance: 6.0
         goal_tolerance: 0.6
       s3:
         map: "four_way_hallway"
         static_obstacles_num: 0
-        dynamic_obstacles_num: 2
+        dynamic_obstacles_num: 0
         min_obstacle_speed: 1.2
         max_obstacle_speed: 2.5
+        goal_distance: 7.0
+        goal_tolerance: 0.7
+      s4:
+        map: "columned"
+        static_obstacles_num: 0
+        dynamic_obstacles_num: 0
+        min_obstacle_speed: 0.7
+        max_obstacle_speed: 1.0
         goal_distance: 8.0
         goal_tolerance: 0.7
