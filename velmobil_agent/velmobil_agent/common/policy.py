@@ -10,7 +10,6 @@ from sbx.ppo.policies import Actor, Critic
 tfd = tfp.distributions
 
 
-
 class MLP(nn.Module):
     net_arch: tuple
     activation_fn: Callable[[jnp.ndarray], jnp.ndarray] = nn.tanh
@@ -21,7 +20,6 @@ class MLP(nn.Module):
             x = nn.Dense(unit_number)(x)
             x = self.activation_fn(x)
         return x
-
 
 
 class ActorBase(Actor, ABC):
@@ -50,28 +48,6 @@ class ActorBase(Actor, ABC):
         pass
 
 
-class Actor1(ActorBase):
-    def action_head(self, x: jnp.ndarray) -> jnp.ndarray:
-        if self.ortho_init:
-            return nn.Dense(self.action_dim,
-                            kernel_init=nn.initializers.orthogonal(0.01),
-                            bias_init=nn.initializers.zeros)(x)
-        return nn.Dense(self.action_dim)(x)
-
-
-    def action_distribution(self, mean: jnp.ndarray) -> tfd.Distribution:
-        log_std = self.param("log_std", constant(self.log_std_init), (self.action_dim,))
-        return tfd.MultivariateNormalDiag(loc = mean, scale_diag = jnp.exp(log_std))
-        
-    @nn.compact
-    def __call__(self, x: jnp.ndarray) -> tfd.Distribution:
-        x = self.extract_features(x)
-        x = MLP(tuple(self.net_arch), self.activation_fn)(x)
-        mean = self.action_head(x)
-        return self.action_distribution(mean)
-
-
-
 class CriticBase(Critic, ABC):
     @classmethod
     def choose_critic(cls, critic_name: str) -> "CriticBase":
@@ -92,6 +68,27 @@ class CriticBase(Critic, ABC):
     @abstractmethod
     def __call__(self, x: jnp.ndarray) -> jnp.ndarray:
         pass
+
+
+class Actor1(ActorBase):
+    def action_head(self, x: jnp.ndarray) -> jnp.ndarray:
+        if self.ortho_init:
+            return nn.Dense(self.action_dim,
+                            kernel_init=nn.initializers.orthogonal(0.01),
+                            bias_init=nn.initializers.zeros)(x)
+        return nn.Dense(self.action_dim)(x)
+
+
+    def action_distribution(self, mean: jnp.ndarray) -> tfd.Distribution:
+        log_std = self.param("log_std", constant(self.log_std_init), (self.action_dim,))
+        return tfd.MultivariateNormalDiag(loc = mean, scale_diag = jnp.exp(log_std))
+        
+    @nn.compact
+    def __call__(self, x: jnp.ndarray) -> tfd.Distribution:
+        x = self.extract_features(x)
+        x = MLP(tuple(self.net_arch), self.activation_fn)(x)
+        mean = self.action_head(x)
+        return self.action_distribution(mean)
 
 
 class Critic1(CriticBase):
