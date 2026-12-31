@@ -4,11 +4,10 @@ agent_inference_drl_node:
     robot_back: 0.38 
     robot_half_width: 0.48
     collision_margin: 0.10
-    max_navigation_time: 100.0
+    max_navigation_time: 44.0
     abort_on_collision: true
     linear_speed_cap: 0.7
     angular_speed_cap: 0.7
-    trained_model_name: "PPO_100000_steps"
     observation_configuration_class_name: "ThreeLastFramesLidarOdom"         # velmobil_agent/common/observation_configuration.py - must match the one the model was trained with
     
 
@@ -16,8 +15,14 @@ simulation_manager:
   ros__parameters:
     seed: 42
     arena_size: 12
+    robot_front: 0.55         # must match agent_inference_drl_node
+    robot_back: 0.38
+    robot_half_width: 0.48
+    collision_margin: 0.10
+    spawn_clearance: 0.25     # extra spawn clearance for grid rasterization (1 voxel)
+    settle_steps: 20          # physics steps after teleport (20 x 0.01 s)
     stage_names: ["s1", "s2", "s3", "s4"]
-    trials_per_stage: 50
+    trials_per_stage: 100
     random_start_goal: true
     start_position: [0.0, 0.0]
     goal_position: [5.0, 0.0]

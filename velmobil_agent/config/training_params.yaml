@@ -1,13 +1,13 @@
 agent_training_drl_node:
   ros__parameters:
-    seed: 0
+    seed: 1
     robot_front: 0.55
     robot_back: 0.38 
     robot_half_width: 0.48
     collision_margin: 0.10
-    total_timesteps: 1500000
+    total_timesteps: 600000
     max_steps_per_episode: 400
-    stage_shift_episodes: [400, 1900, 4500] # episodes for stage upshift
+    stage_shift_episodes: [300, 1100, 3600] # episodes for stage upshift
     quick_reroll_episode_rate: 20 # goal_position + start_position reroll
     hard_reroll_episode_rate: 50 # whole stage reroll
     linear_speed_cap: 0.7
@@ -23,8 +23,14 @@ agent_training_drl_node:
 
 simulation_manager:
   ros__parameters:
-    seed: 0
+    seed: 1
     arena_size: 12
+    robot_front: 0.55         # must match agent_training_drl_node
+    robot_back: 0.38
+    robot_half_width: 0.48
+    collision_margin: 0.10
+    spawn_clearance: 0.25     # extra spawn clearance for grid rasterization (1 voxel)
+    settle_steps: 20          # physics steps after teleport (20 x 0.01 s)
     stage_names: ["s1", "s2", "s3", "s4"]
     stages:
       s1:

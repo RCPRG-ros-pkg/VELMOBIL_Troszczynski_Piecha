@@ -5,12 +5,12 @@ from rclpy.executors import MultiThreadedExecutor
 from .AgentTrainingDRL import AgentTrainingDRL
 from velmobil_agent.common.Model import Model
 from datetime import datetime
-from velmobil_agent.common.model_configuration import ModelConfig
 from stable_baselines3.common.callbacks import CheckpointCallback
 
 
 TIME = datetime.now().strftime('%d%m%Y_%H%M')
 TRAINING_SAVE_PATH = f"src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/logs/training_logs/"
+MODEL_PATH = "src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/PPO_trained_policy_30122026_1901.zip"
 
 SAVE_FREQUENCE = 50000
 
@@ -36,7 +36,7 @@ def main():
                   seed=agent_training_drl_node.get_parameter('seed').value)
     try:
         model.train(callback = CheckpointCallback(save_freq = SAVE_FREQUENCE, save_path="src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/checkpoints/", 
-                                                name_prefix = f"PPO_{datetime.now().strftime('%d%m%Y_%H%M')}"))
+                                    name_prefix = f"PPO_{TIME}"))
         model_save_filepath = f"src/VELMOBIL_Troszczynski_Piecha/velmobil_agent/trained_policies/{agent_training_drl_node.get_parameter('algorithm_name').value}_trained_policy_{TIME}"
         model.save(model_save_filepath)
     except KeyboardInterrupt:
