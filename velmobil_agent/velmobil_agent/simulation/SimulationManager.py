@@ -3,14 +3,14 @@ import os
 import numpy as np
 from ament_index_python.packages import get_package_share_directory
 import rclpy
-from threading import Event
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
-from velmobil_interfaces.srv import StageModification, InferenceScenario, SetPose
+from velmobil_interfaces.srv import StageModification, InferenceScenario
 from std_srvs.srv import Trigger
 from dataclasses import dataclass
 from gz.transport13 import Node as GZNode
 from gz.msgs10.pose_pb2 import Pose
+from gz.msgs10.world_control_pb2 import WorldControl
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.entity_pb2 import Entity
 from gz.msgs10.empty_pb2 import Empty
@@ -63,9 +63,7 @@ class ObjectController:
         self._dynamic_rect_obstacle_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'dynamic_obstacles', 'dynamic_obstacle_rect.sdf'))
         self._start_object_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'static_obstacles', 'start_object.sdf'))
         self._goal_object_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'static_obstacles', 'goal_object.sdf'))
-        self._free_voxel_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'static_obstacles', 'free_voxel.sdf'))
-        self._occupied_voxel_sdf = sdf_reader(os.path.join(get_package_share_directory('velmobil_agent'), 'obstacles', 'static_obstacles', 'occupied_voxel.sdf'))
-        
+
         self.set_stage_settings(stage_settings)
         self.static_obstacle_positions, self.dynamic_obstacles_init_pos_or_vel = [], []
         
@@ -295,11 +293,24 @@ class ObjectController:
                 msg.linear.x = float(speed)
         return ok
 
-    def place_markers_and_robot(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray) -> bool:
+    def step_world(self, steps: int) -> bool:
+        if steps <= 0:
+            return True
+        req = WorldControl()
+        req.pause = True
+        req.multi_step = steps
+        result, response = self._gz_node.request(f'/world/{self._world_name}/control', req, WorldControl, Boolean, 6000)
+        if not result:
+            self._logger.warn("World settle step request failed/timed out")
+            return False
+        return response.data
+
+    def place_markers_and_robot(self, start_coordinates: np.ndarray, goal_coordinates: np.ndarray, settle_steps: int = 0) -> bool:
         robot_moved = self.set_entity_pose('velmobil', start_coordinates, z = 0.1)
         start_moved = self.set_entity_pose('start_object', start_coordinates)
         goal_moved = self.set_entity_pose('goal_object', goal_coordinates)
-        return robot_moved and start_moved and goal_moved
+        settled = self.step_world(settle_steps)
+        return robot_moved and start_moved and goal_moved and settled
 
     
 class SimulationManager(Node):
@@ -308,7 +319,6 @@ class SimulationManager(Node):
         self.get_logger().info("[SimulationManager] initialization")
         self.arena_size = self.get_parameter("arena_size").value
         self.seed = self.parameter("seed")
-        self.__set_pose_controller_event = Event()
         if self.seed is not None:
             np.random.seed(self.seed)
 
@@ -324,6 +334,13 @@ class SimulationManager(Node):
         self.reroll_obstacles_each_trial = self.parameter("reroll_obstacles_each_trial", False)
         self._inference_stage_index = 0
         self._inference_trial = 0
+
+        self.robot_front = float(self.get_parameter("robot_front").value)
+        self.robot_back = float(self.get_parameter("robot_back").value)
+        self.robot_half_width = float(self.get_parameter("robot_half_width").value)
+        self.collision_margin = float(self.get_parameter("collision_margin").value)
+        self.spawn_clearance = float(self.parameter("spawn_clearance", 0.25))
+        self.settle_steps = int(self.parameter("settle_steps", 20))
 
         self.robot_position = np.array([0.0, 0.0])
         self.create_subscription(Odometry, '/gt_position', self.robot_position_listener, 10)
@@ -345,7 +362,6 @@ class SimulationManager(Node):
 
         self._quick_reset_service = self.create_service(Trigger, '/quick_reset_simulation', self.handle_quick_reset_request)
         self._hard_reset_service = self.create_service(StageModification, '/hard_reset_simulation', self.handle_hard_reset_request)
-        self._roll_yaw_controller_reset = self.create_client(SetPose, '/roll_yaw_controller/set_pose')
         self._inference_scenario_service = self.create_service(InferenceScenario, '/inference_scenario', self.handle_inference_scenario_request)
         self._occupancy_grid_publisher = self.create_publisher(OccupancyGridMsg, '/occupancy_grid', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self._start_goal_markers_publisher = self.create_publisher(MarkerArray, '/start_goal_markers', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -411,8 +427,10 @@ class SimulationManager(Node):
         self._object_controller.update_and_inflate_main_occupancy_grid()
         self.publish_occupancy_grid()
 
-    def is_clear_of_static_obstacles(self, start, goal, clearence: float = 1.5) -> bool:
-        start_clear = self._object_controller.main_occupancy_grid.is_free(start[0], start[1])
+    def is_clear_of_static_obstacles(self, start, goal) -> bool:
+        pad = self.collision_margin + self.spawn_clearance
+        footprint = (self.robot_back + pad, self.robot_front + pad, self.robot_half_width + pad)
+        start_clear = self._object_controller.main_occupancy_grid.is_free(start[0], start[1], extents = footprint, inflated = False)
         goal_clear = self._object_controller.main_occupancy_grid.is_free(goal[0], goal[1])
         return start_clear and goal_clear
 
@@ -429,8 +447,8 @@ class SimulationManager(Node):
         return False
 
     def apply_start_goal(self) -> None:
-        if not self._object_controller.place_markers_and_robot(self.start_position, self.goal_position):
-            self.get_logger().warn("Robot or start / goal markers not moved")
+        if not self._object_controller.place_markers_and_robot(self.start_position, self.goal_position, self.settle_steps):
+            self.get_logger().warn("Robot or start / goal markers not moved (or settle step failed)")
         self.publish_start_goal_markers()
 
     def fill_start_goal_response(self, response) -> None:
@@ -457,7 +475,6 @@ class SimulationManager(Node):
 
     def handle_quick_reset_request(self, request, response):
         self.get_logger().info("handle quick reset simulation")
-        self.__set_pose_controller_event.clear()
         self.apply_start_goal()
         response.success = True
         response.message = "\n| Simulation quick reset executed successfully\n"
@@ -492,7 +509,7 @@ class SimulationManager(Node):
         response.message += f"| Current Goal: [{self.goal_position[0]}; {self.goal_position[1]}]\n"
         return response
 
-    def handle_inference_scenario_request(self, reqrebpuest, response):
+    def handle_inference_scenario_request(self, request, response):
         self.get_logger().info("handle inference scenario")
         if not self.advance_inference_trial():
             response.done_evaluation = True

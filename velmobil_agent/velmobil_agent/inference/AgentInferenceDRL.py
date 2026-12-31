@@ -16,7 +16,7 @@ from nav2_msgs.action import NavigateToPose
 from action_msgs.msg import GoalStatus
 from velmobil_interfaces.srv import InferenceScenario
 import time
-from velmobil_agent.common.logs_creators import save_trial_outputs, evaluation_summary, record_outcome_elapsed_time_while_inference
+from velmobil_agent.utils.logs_creators import save_trial_outputs, evaluation_summary, record_outcome_elapsed_time_while_inference
 from ros_gz_interfaces.srv import ControlWorld
 
 
@@ -34,8 +34,8 @@ Agent Inference DRL
 WORLD_CONTROL_MULTI_STEP = 11
 SIMULATION_STEP_TIME = 0.01 # should be same as max_step_size in velmobil_arena.sdf file
 
-LIDAR_TIMESTAMP_DIFFERENCE = None
-ODOM_TIMESTAMP_DIFFERENCE = None
+LIDAR_TIMESTAMP_DIFFERENCE = 0.055
+ODOM_TIMESTAMP_DIFFERENCE = 0.095
 
 
 class AgentInferenceDRL(Node):
@@ -46,7 +46,6 @@ class AgentInferenceDRL(Node):
 
         self.max_navigation_time = self.get_parameter("max_navigation_time").value
         self.abort_on_collision = self.get_parameter("abort_on_collision").value
-        self.collision_range = self.get_parameter("collision_range").value
         self.observation_constructor = ObservationConfiguration.choose_observation_configuration(self.get_parameter("observation_configuration_class_name").value)
 
         self.start_position = np.array([0.0, 0.0])
@@ -222,8 +221,10 @@ class AgentInferenceDRL(Node):
         self.current_goal_pose = goal_handle.request.pose.pose
         self.goal_position = np.array([self.current_goal_pose.position.x, self.current_goal_pose.position.y])
         self.stop_robot()
-        self.robot_state_data_manager.zero_last_acquired_timestamp_all()
+        self.robot_state_data_manager.reset_history_all()
         self.robot_state_data_manager.odom_state_data.set_current_goal(self.goal_position)
+        if not self.robot_state_data_manager.reject_data_before_reset(self.start_position):
+            self.get_logger().warn("Teleport not found in odometry - stamp filter disabled")
         self.robot_state_data_manager.open_for_data()
         feedback_msg = NavigateToPose.Feedback()
         step_time = WORLD_CONTROL_MULTI_STEP * SIMULATION_STEP_TIME
@@ -254,11 +255,13 @@ class AgentInferenceDRL(Node):
                 self.stop_robot()
                 self.get_logger().info(f"Goal Reached in {elapsed:.2f}s")
                 return NavigateToPose.Result()
-            if self.abort_on_collision and bool(np.any(self.latest_full_state["lidar"]["raw_ranges"] < self.collision_range)):
+            if self.abort_on_collision and bool(np.any(self.latest_full_state["lidar"]["raw_ranges"] < self.latest_full_state["lidar"]["collision_ranges"])):
                 record_outcome_elapsed_time_while_inference(self, "collision", elapsed)
                 goal_handle.abort()
                 self.stop_robot()
-                self.get_logger().warn(f"Goal Aborted - obstacle closer than {self.collision_range:.2f}m")
+                lidar = self.latest_full_state["lidar"]
+                penetration = float(np.max(lidar["collision_ranges"] - lidar["raw_ranges"]))
+                self.get_logger().warn(f"Goal Aborted - obstacle inside robot footprint (penetration {penetration:.2f}m)")
                 return NavigateToPose.Result()
             feedback_msg.distance_remaining = float(self.latest_full_state["odom"]["current_distance"])
             feedback_msg.current_pose = self.current_pose_stamped(self.latest_full_state["odom"]["current_pose"])

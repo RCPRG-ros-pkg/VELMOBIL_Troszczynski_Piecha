@@ -2,7 +2,7 @@
 import os
 from datetime import datetime
 import numpy as np
-import rclpy
+# import rclpy
 import threading
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -15,7 +15,7 @@ from gymnasium.spaces import Box
 from ros_gz_interfaces.srv import ControlWorld
 from velmobil_interfaces.srv import StageModification
 from std_srvs.srv import Trigger
-from velmobil_agent.common.logs_creators import save_training_episode, record_outcome_elapsed_time_while_training
+from velmobil_agent.utils.logs_creators import save_training_episode, record_outcome_elapsed_time_while_training
 from velmobil_agent.training.reward_function import TrainingSignals, RewardFunction
 from velmobil_agent.common.observation_configuration import ObservationConfiguration
 
@@ -28,16 +28,13 @@ Agent Training DRL
 """
 WORLD_CONTROL_MULTI_STEP = 11
 SIMULATION_STEP_TIME = 0.01 # should be same as max_step_size in velmobil_arena.sdf file
-COLLISION_RANGE = 0.8
 
 # max_step_size = 0.01 => one sim step = 0.01s
 # LiDAR Rate : 20 Hz -> 0.05s 
 # Odom timestamp_difference = 0.085
 
-# LIDAR_TIMESTAMP_DIFFERENCE = 0.055
-# ODOM_TIMESTAMP_DIFFERENCE = 0.095
-LIDAR_TIMESTAMP_DIFFERENCE = None
-ODOM_TIMESTAMP_DIFFERENCE = None
+LIDAR_TIMESTAMP_DIFFERENCE = 0.055
+ODOM_TIMESTAMP_DIFFERENCE = 0.095
 
 
 TIME = datetime.now().strftime('%d%m%Y_%H%M')
@@ -132,21 +129,19 @@ class AgentTrainingDRL(Node, gym.Env):
 
         if not self.reset_simulation_event.wait(timeout=10.0):
             self.get_logger().warn("[Reset] Timeout waiting for simulation step!")
-
         self.total_episodes += 1
 
-        self.robot_state_data_manager.zero_last_acquired_timestamp_all()
-        self.robot_state_data_manager.release_all() 
+        self.robot_state_data_manager.reset_history_all()
+        if not self.robot_state_data_manager.reject_data_before_reset(self.start_position):
+            self.get_logger().warn("[Reset] Teleport not found in odometry - stamp filter disabled")
         self.robot_state_data_manager.open_for_data()
 
         self.step_simulation()
-
-
         if not self.stepped_event.wait(timeout=6.0):
-            self.get_logger().warn("[Reset] Timeout waiting for simulation step!")
+            self.get_logger().warn(f"[Reset] Timeout waiting for simulation step!")
         if not self.new_data_event.wait(timeout=6.0):
-            self.get_logger().warn("[Reset] Timeout waiting for new state data!")   
-                
+            self.get_logger().warn("[Reset] No new state data - using previous observation")
+
         observation = self.latest_state
         self.previous_normalized_goal_distance = self.latest_full_state["odom"]["normalized_distance"][0]
         return observation, {}
@@ -199,7 +194,6 @@ class AgentTrainingDRL(Node, gym.Env):
 
     def quick_reset_simulation_callback(self, future):
         result : Trigger.Response = future.result()
-        self.reset_simulation_success = result is not None and result.success
         if result.success:
             self.get_logger().info(f"{result.message}")
             self.reset_simulation_event.set()
@@ -235,7 +229,6 @@ class AgentTrainingDRL(Node, gym.Env):
     def step_simulation(self):
         req = ControlWorld.Request()
         req.world_control.pause = True
-        # req.world_control.step = True
         req.world_control.multi_step = WORLD_CONTROL_MULTI_STEP
         future = self.simulation_step_client.call_async(req)
         future.add_done_callback(self.step_simulation_callback)
@@ -263,7 +256,7 @@ class AgentTrainingDRL(Node, gym.Env):
             previous_action_vector=self.previous_action_vector
         )
 
-        reward, collided, reached_goal = self.reward_function(training_signals, COLLISION_RANGE, self.goal_tolerance)
+        reward, collided, reached_goal = self.reward_function(training_signals, self.latest_full_state["lidar"]["collision_ranges"], self.goal_tolerance)
 
         terminated = collided or reached_goal
         truncated = self.steps_this_episode >= self.max_steps_per_episode

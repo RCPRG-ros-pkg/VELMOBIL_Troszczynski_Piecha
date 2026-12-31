@@ -27,38 +27,3 @@ class IPAPRecN:
         Y_min = 1.0
         output = (Y_min - self.beta) / (data - self.beta)
         return output
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def main():
-    processor = MinPooling(360, 36)
-    data = np.random.random(size=(360,))
-    output = processor.process(data)
-    print(data)
-    print(output)
-    print(output.shape)
-
-
-
-if __name__ == '__main__':
-    main()

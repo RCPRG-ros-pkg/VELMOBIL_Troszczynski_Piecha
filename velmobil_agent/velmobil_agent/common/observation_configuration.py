@@ -32,3 +32,12 @@ class LidarLidaroldOdom(ObservationConfiguration):
 
     def __call__(self, observation_data : dict):
         return np.concatenate([observation_data["lidar"]["processed_ranges"], observation_data["lidar"]["difference_processed_ranges"], observation_data["odom"]["normalized_distance"]])
+
+
+class ThreeLastFramesLidarOdom(ObservationConfiguration):
+    def __init__(self):
+        super().__init__()
+        self.input_size = 275 # 90(processed-lidar - k - 2) + 90(processed-lidar k - 1) + 90(processed-lidar k) + 5(norm-distance,norm-bearing,vx,vy,omega)
+    
+    def __call__(self, observation_data : dict):
+        return np.concatenate([observation_data["lidar"]["three_last_frames_processed_ranges"], observation_data["odom"]["normalized_distance"]])

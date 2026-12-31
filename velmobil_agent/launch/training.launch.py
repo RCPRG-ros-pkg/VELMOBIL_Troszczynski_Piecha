@@ -4,7 +4,7 @@ from launch import LaunchDescription
 from launch.actions import RegisterEventHandler, TimerAction
 from launch.event_handlers import OnProcessStart
 from launch_ros.actions import Node
-from velmobil_agent.common.launch_utils import max_dynamic_obstacles, create_bridges_for_dynamic_obstacles
+from velmobil_agent.utils.launch_utils import max_dynamic_obstacles, create_bridges_for_dynamic_obstacles
 
 
 def generate_launch_description():
