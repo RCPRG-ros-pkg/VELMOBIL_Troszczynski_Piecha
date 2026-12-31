@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-import numpy as np
 import sys
 sys.modules['cv2'] = None 
-import flax.linen as nn
 from velmobil_agent.common.model_configuration import ModelConfig
 from velmobil_agent.common.feature_extractor import FeatureExtractor
 from velmobil_agent.common.policy import ActorBase, CriticBase

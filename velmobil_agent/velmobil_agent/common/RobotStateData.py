@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import numpy as np
-import rclpy
 import threading
+import time
 from rclpy.node import Node
 from collections import deque
 from nav_msgs.msg import Odometry
@@ -23,7 +23,10 @@ class RobotStateData:
     def __init__(self, global_data_acquisitor : RobotStateDataManager, timestamp_difference : float = None):
         self.robot_state_data_ = {}
         self.open_for_data_ = False
-        self.last_acquired_timestamp = 0.0
+        self.latest_stamp = 0.0
+        self.reference_stamp = 0.0
+        self.aquired_stamp = 0.0
+        self.min_stamp = 0.0
         self.timestamp_difference = timestamp_difference
         self.acquired_ = False
         self.global_data_acquisitor = global_data_acquisitor 
@@ -33,25 +36,33 @@ class RobotStateData:
             self.robot_state_data_ = {}
             self.acquired_ = False
 
-    def zero_last_acquired_timestamp(self):
-        self.last_acquired_timestamp = 0.0
+    def mark_step_start(self):
+        with self.acquisition_lock:
+            self.reference_stamp = self.latest_stamp
+
+    #   Earlier was zero_last_acquired_timestamp but this function clear lidar scans 
+    def reset_history(self):
+        pass
 
     def get_acquired(self):
         return self.acquired_
     def get_robot_state_data(self):
         return self.robot_state_data_
     
+    def observe(self, data, stamp: float):
+        pass
+
     def acquire_data(self, data):
         with self.acquisition_lock:
-            if self.acquired_ or not self.open_for_data_:
+            current_timestamp = data.header.stamp.sec + data.header.stamp.nanosec * 1.0e-9
+            self.latest_stamp = current_timestamp
+            self.observe(data, current_timestamp)
+            if self.acquired_ or not self.open_for_data_ or current_timestamp <= self.min_stamp:
                 return
             if self.timestamp_difference is not None:
-                current_timestamp = data.header.stamp.sec + data.header.stamp.nanosec * 1.0e-9
-                # print(f"{type(data).__name__} CHECK TIMESTAMP: {(current_timestamp - self.last_acquired_timestamp):.3f}")
-                if not ((current_timestamp - self.last_acquired_timestamp) > self.timestamp_difference):
+                if current_timestamp - self.reference_stamp <= self.timestamp_difference:
                     return
-                self.last_acquired_timestamp = current_timestamp
-                # print(f"{type(data).__name__} GOT GOOD DATA!")
+            self.aquired_stamp = current_timestamp
             self.acquired_ = True
             self.robot_state_data_ : dict = self.convert_acquired_data(data)
         self.global_data_acquisitor.acquired()
@@ -80,6 +91,7 @@ class LidarStateData(RobotStateData):
         self.previous_processed_ranges = None
         self.three_frames_processed_ranges = deque(maxlen = 3)
         self.collision_ranges = None
+        self.lidar_teleport_margin = 0.03
 
     @staticmethod
     def get_param(node, name, default):
@@ -98,8 +110,7 @@ class LidarStateData(RobotStateData):
         )
         return ranges
 
-    def zero_last_acquired_timestamp(self):
-        self.last_acquired_timestamp = 0.0
+    def reset_history(self):
         self.previous_processed_ranges = None
         self.three_frames_processed_ranges.clear()
 
@@ -109,7 +120,6 @@ class LidarStateData(RobotStateData):
         lidar_data = {}
         lidar_data["raw_ranges"] = np.nan_to_num(np.array(data.ranges), nan=self.range_max, posinf=self.range_max, neginf=self.range_min)
         ranges_clipped = np.clip(lidar_data["raw_ranges"], self.range_min, self.range_max)
-        lidar_data["lin_norm_ranges"] = (ranges_clipped - self.range_min) / (self.range_max - self.range_min)
         self.processed_ranges = self.ipaprecn.process(self.min_pool.process(ranges_clipped)) # IPAPRecN + MinPooling
         lidar_data["processed_ranges"] = self.processed_ranges
         if not self.three_frames_processed_ranges:
@@ -130,6 +140,23 @@ class OdomStateData(RobotStateData):
     def __init__(self, global_data_acquisitor : RobotStateDataManager, timestamp_difference : float = None):
         super().__init__(global_data_acquisitor, timestamp_difference)
         self.collect_start_point = False
+        self.current_goal = None
+        self.teleport_position_tolerance = 0.3
+        self.history = deque(maxlen = 200)
+
+    def observe(self, data: Odometry, stamp: float):
+        position = data.pose.pose.position
+        self.history.append((stamp, position.x, position.y))
+
+    def find_teleport_stamp(self, start_position):
+        with self.acquisition_lock:
+            history = list(self.history)
+        teleport_stamp = None
+        for stamp, x, y in reversed(history):
+            if np.hypot(x - start_position[0], y - start_position[1]) > self.teleport_position_tolerance:
+                break
+            teleport_stamp = stamp
+        return teleport_stamp
 
     def set_current_goal(self, goal: np.ndarray):
         self.current_goal = goal
@@ -159,12 +186,12 @@ Robot State Data Manager
 + When all data is acquired, it pushes data further into pipeline (training or inference)
 """
 
-## Brakuje jeszcze przekazywania Goal do OdomStateData, oraz jakiegoś mechanizmu informowania czy wgl zbierać dane czy nie (bo np. epizod nie ruszył)
 class RobotStateDataManager:
     def __init__(self, agent_node : Node, lidar_timestamp_difference : float = None, odom_timestamp_difference : float = None):
         self.agent_node = agent_node
         self.state_data_list : list[RobotStateData] = []
         self.state_data_lock = threading.Lock()
+        self.max_state_stamp_difference = 0.15
         self.initialize_state_data(lidar_timestamp_difference, odom_timestamp_difference)
 
     def open_for_data(self):
@@ -172,6 +199,7 @@ class RobotStateDataManager:
             for sd in self.state_data_list:
                 sd.open_for_data_ = True
                 sd.release()
+                sd.mark_step_start()
 
     def close_for_data(self):
         with self.state_data_lock:
@@ -189,20 +217,47 @@ class RobotStateDataManager:
         with self.state_data_lock:
             for sd in self.state_data_list:
                 sd.release()
+                sd.mark_step_start()
 
-    def zero_last_acquired_timestamp_all(self):
+    # Earlier was zero_last_acquired_timestamp but this function clear lidar scans history 
+    def reset_history_all(self):
         with self.state_data_lock:
             for sd in self.state_data_list:
-                sd.zero_last_acquired_timestamp()
+                sd.reset_history()
     
+    def reject_data_before_reset(self, start_position, timeout : float = 0.5) -> bool:
+        self.lidar_state_data.min_stamp = 0.0
+        self.odom_state_data.min_stamp = 0.0
+        deadline = time.monotonic() + timeout
+        while True:
+            stamp = self.odom_state_data.find_teleport_stamp(start_position)
+            if stamp is not None:
+                break
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.01)
+        self.odom_state_data.min_stamp = stamp - 0.001
+        self.lidar_state_data.min_stamp = stamp + self.lidar_state_data.lidar_teleport_margin
+        return True
+
     def acquired(self):
         with self.state_data_lock:
-            if all(sd.get_acquired() for sd in self.state_data_list):
-                concatenated_data : dict = {
-                    "lidar" : self.lidar_state_data.get_robot_state_data(),
-                    "odom" : self.odom_state_data.get_robot_state_data()
-                }
-                self.agent_node.predict_action(concatenated_data)
+            if not all(sd.get_acquired() for sd in self.state_data_list):
+                return
+            lidar_stamp = self.lidar_state_data.aquired_stamp
+            odom_stamp = self.odom_state_data.aquired_stamp
+            if abs(lidar_stamp - odom_stamp) > self.max_state_stamp_difference:
+                if lidar_stamp < odom_stamp:
+                    self.lidar_state_data.reset_history()
+                    self.lidar_state_data.release()
+                else:
+                    self.odom_state_data.release()
+                return
+            concatenated_data : dict = {
+                "lidar" : self.lidar_state_data.get_robot_state_data(),
+                "odom" : self.odom_state_data.get_robot_state_data()
+            }
+            self.agent_node.predict_action(concatenated_data)
 
 
 class RobotActionDataManager:

@@ -34,8 +34,8 @@ Agent Inference DRL
 WORLD_CONTROL_MULTI_STEP = 11
 SIMULATION_STEP_TIME = 0.01 # should be same as max_step_size in velmobil_arena.sdf file
 
-LIDAR_TIMESTAMP_DIFFERENCE = None
-ODOM_TIMESTAMP_DIFFERENCE = None
+LIDAR_TIMESTAMP_DIFFERENCE = 0.055
+ODOM_TIMESTAMP_DIFFERENCE = 0.095
 
 
 class AgentInferenceDRL(Node):
@@ -221,8 +221,10 @@ class AgentInferenceDRL(Node):
         self.current_goal_pose = goal_handle.request.pose.pose
         self.goal_position = np.array([self.current_goal_pose.position.x, self.current_goal_pose.position.y])
         self.stop_robot()
-        self.robot_state_data_manager.zero_last_acquired_timestamp_all()
+        self.robot_state_data_manager.reset_history_all()
         self.robot_state_data_manager.odom_state_data.set_current_goal(self.goal_position)
+        if not self.robot_state_data_manager.reject_data_before_reset(self.start_position):
+            self.get_logger().warn("Teleport not found in odometry - stamp filter disabled")
         self.robot_state_data_manager.open_for_data()
         feedback_msg = NavigateToPose.Feedback()
         step_time = WORLD_CONTROL_MULTI_STEP * SIMULATION_STEP_TIME

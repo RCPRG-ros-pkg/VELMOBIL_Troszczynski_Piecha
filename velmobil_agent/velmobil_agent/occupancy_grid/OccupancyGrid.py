@@ -49,8 +49,9 @@ class OccupancyGrid:
         self.obstacles.append(obstacle)
         x_min, y_min = self.cast_world_to_grid(obstacle.center_x - obstacle.size_x / 2, obstacle.center_y - obstacle.size_y / 2)
         x_max, y_max = self.cast_world_to_grid(obstacle.center_x + obstacle.size_x / 2, obstacle.center_y + obstacle.size_y / 2)
-        for x in range(x_min, x_max):
-            for y in range(y_min, y_max):
+        #   Lack of + 1 exclude (x_max, y_max) what may cause more collisions
+        for x in range(x_min, x_max + 1):
+            for y in range(y_min, y_max + 1):
                 if self.in_bounds(x, y):
                     self.grid[self.index_grid(x, y)] = LETHAL_SPACE
 
@@ -70,10 +71,20 @@ class OccupancyGrid:
             self.inflated_grid[max(row - inflation_range, 0) : row + inflation_range + 1,
                                max(col - inflation_range, 0) : col + inflation_range + 1] = LETHAL_SPACE
 
-    def is_free(self, x_world : float, y_world : float) -> bool:
-        """Points outside the map are treated as occupied"""
-        x, y = self.cast_world_to_grid(x_world, y_world)
-        return self.in_bounds(x, y) and self.inflated_grid[self.index_grid(x, y)] == FREE_SPACE
+    def is_free(self, x_world: float, y_world: float, extents: tuple[float, float, float] | None = None, inflated: bool = True) -> bool:
+        #   Now, it checks all footprint of mobile robot not area related to middle of the robot 
+        grid = self.inflated_grid if inflated else self.grid
+        if extents is None:
+            x, y = self.cast_world_to_grid(x_world, y_world)
+            return self.in_bounds(x, y) and grid[self.index_grid(x, y)] == FREE_SPACE
+        back, front, half_width = extents
+        x_min, y_min = self.cast_world_to_grid(x_world - back, y_world - half_width)
+        x_max, y_max = self.cast_world_to_grid(x_world + front, y_world + half_width)
+        if not (self.in_bounds(x_min, y_min) and self.in_bounds(x_max, y_max)):
+            return False
+        row_min, col_min = self.index_grid(x_max, y_max)
+        row_max, col_max = self.index_grid(x_min, y_min)
+        return not np.any(grid[row_min:row_max + 1, col_min:col_max + 1] != FREE_SPACE)
 
     def __add__(self, other):
         # if self._shape_params() != other._shape_params():
