@@ -29,12 +29,14 @@ Agent Training DRL
 WORLD_CONTROL_MULTI_STEP = 11
 SIMULATION_STEP_TIME = 0.01 # should be same as max_step_size in velmobil_arena.sdf file
 
-# max_step_size = 0.01 => one sim step = 0.01s
-# LiDAR Rate : 20 Hz -> 0.05s 
-# Odom timestamp_difference = 0.085
-
-LIDAR_TIMESTAMP_DIFFERENCE = 0.055
-ODOM_TIMESTAMP_DIFFERENCE = 0.095
+"""
+Now, a message is accepted only if its stamp is more than
+timestamp_difference seconds newer than the newest message received before the step
+(previously - newer than the last accepted one), so it comes from the current step.
+These are not sensor periods.
+"""
+LIDAR_TIMESTAMP_DIFFERENCE = 0.03
+ODOM_TIMESTAMP_DIFFERENCE = 0.05
 
 
 TIME = datetime.now().strftime('%d%m%Y_%H%M')

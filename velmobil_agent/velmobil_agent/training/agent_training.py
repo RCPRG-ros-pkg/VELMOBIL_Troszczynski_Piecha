@@ -25,7 +25,7 @@ def main():
     spin_thread.start()
 
     model = Model(env=agent_training_drl_node, 
-                  model_path=None, 
+                  model_path=MODEL_PATH, 
                   algorithm_name=agent_training_drl_node.get_parameter('algorithm_name').value, 
                   algorithm_configuration=agent_training_drl_node.get_parameter('algorithm_configuration').value,
                   total_timesteps=agent_training_drl_node.get_parameter('total_timesteps').value,

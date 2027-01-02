@@ -83,7 +83,7 @@ def footprint_ranges(n_beams: int, angle_min: float, angle_increment: float, fro
 class LidarStateData(RobotStateData):
     def __init__(self, global_data_acquisitor : RobotStateDataManager, timestamp_difference : float = None):
         super().__init__(global_data_acquisitor, timestamp_difference)
-        self.range_max = 8.0
+        self.range_max = 5.0
         self.range_min = 0.06
         self.min_pool = MinPooling(360, 90)
         self.ipaprecn = IPAPRecN(beta=0.0)
